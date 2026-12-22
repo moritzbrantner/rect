@@ -64,34 +64,41 @@ function moveDisposers(from: Node, to: Node): void {
   }
 }
 
-function disposeNode(node: Node): void {
+// Disposal always visits the whole tree. Errors are collected so one failing
+// cleanup cannot leave the effects of its siblings running.
+function collectDisposeErrors(node: Node, errors: unknown[]): void {
+  for (const child of [...node.childNodes]) {
+    collectDisposeErrors(child, errors);
+  }
+
   const disposers = nodeDisposers.get(node);
   if (!disposers) {
     return;
   }
-
-  if (typeof disposers === "function") {
-    disposers();
-  } else {
-    for (const dispose of disposers) {
+  nodeDisposers.delete(node);
+  for (const dispose of typeof disposers === "function" ? [disposers] : disposers) {
+    try {
       dispose();
+    } catch (error) {
+      errors.push(error);
     }
   }
-  nodeDisposers.delete(node);
-}
-
-function disposeTree(node: Node): void {
-  for (const child of [...node.childNodes]) {
-    disposeTree(child);
-  }
-  disposeNode(node);
 }
 
 function disposeDetachedTree(root: Node): void {
-  for (const child of [...root.childNodes]) {
-    disposeTree(child);
+  const errors: unknown[] = [];
+  collectDisposeErrors(root, errors);
+  if (errors.length > 0) {
+    throw errors[0];
   }
-  disposeNode(root);
+}
+
+function clearTarget(target: Element): void {
+  try {
+    disposeDetachedTree(target);
+  } finally {
+    target.replaceChildren();
+  }
 }
 
 function textValue(value: unknown): string {
@@ -219,12 +226,23 @@ function applyProp(element: HTMLElement, key: string, value: unknown): void {
     return;
   }
 
-  if (value === null || value === undefined || value === false) {
+  if (value === null || value === undefined) {
     return;
   }
 
-  if (key in element && !key.startsWith("aria-") && !key.startsWith("data-")) {
-    Reflect.set(element, key, value);
+  if (key.startsWith("aria-")) {
+    // ARIA states are "true"/"false" strings, and "false" differs from absent.
+    element.setAttribute(key, String(value));
+    return;
+  }
+
+  // Properties such as spellcheck are true by default, so false has to be written.
+  if (value === false && typeof Reflect.get(element, key) !== "boolean") {
+    return;
+  }
+
+  // Reflect.set fails for read-only properties such as input.list and button.form.
+  if (key in element && !key.startsWith("data-") && Reflect.set(element, key, value)) {
     return;
   }
 
@@ -396,11 +414,15 @@ export function jsx(
 
   const element = document.createElement(type);
   for (const key in normalizedProps) {
-    if (Object.hasOwn(normalizedProps, key)) {
+    if (key !== "value" && Object.hasOwn(normalizedProps, key)) {
       applyProp(element, key, normalizedProps[key]);
     }
   }
   appendChild(element, normalizedProps.children as Child);
+  // A select needs its options, and a range input its min and max, before value.
+  if (Object.hasOwn(normalizedProps, "value")) {
+    applyProp(element, "value", normalizedProps.value);
+  }
   return element;
 }
 
@@ -408,18 +430,8 @@ export const jsxs = jsx;
 export const jsxDEV = jsx;
 
 export function mount(child: Child, target: Element): () => void {
-  for (const existing of [...target.childNodes]) {
-    disposeTree(existing);
-  }
-  disposeNode(target);
-  target.replaceChildren();
+  clearTarget(target);
   appendChild(target, child);
 
-  return () => {
-    for (const existing of [...target.childNodes]) {
-      disposeTree(existing);
-    }
-    disposeNode(target);
-    target.replaceChildren();
-  };
+  return () => clearTarget(target);
 }

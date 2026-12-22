@@ -31,6 +31,8 @@ For the Counter, JSX passes the `count` accessor itself as a child. The runtime 
 
 `effect()` tracks dependencies on every execution. `untrack()` temporarily suppresses dependency collection for deliberate incidental reads. `batch()` delays downstream effect execution until the outermost batch completes and deduplicates repeated invalidations of the same effect.
 
+Invalidated effects run in creation order. A derived value is normally created before its readers, and a region before the contents of its branches or items. An effect therefore runs once with current derived values, and a region can remove a branch before effects inside it see state that no longer applies to them.
+
 Rect does not use dependency arrays, component rerenders, `useMemo`, or `useCallback`. The reference model keeps dependency discovery in accessors and moves static work toward the compiler instead.
 
 ## Ownership and cleanup

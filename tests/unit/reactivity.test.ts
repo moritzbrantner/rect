@@ -200,6 +200,21 @@ describe("reactive composition", () => {
     expect(seen).toEqual(["0:0", "2:4"]);
   });
 
+  test("runs an effect once, after every derived value it reads is current", () => {
+    const [count, setCount] = state(1);
+    const doubled = derived(() => count() * 2);
+    const quadrupled = derived(() => doubled() * 2);
+    const seen: string[] = [];
+    effect(() => {
+      seen.push(`${count()}:${quadrupled()}`);
+    });
+
+    setCount(2);
+    setCount(3);
+
+    expect(seen).toEqual(["1:4", "2:8", "3:12"]);
+  });
+
   test("untrack reads state without subscribing the active effect", () => {
     const [tracked, setTracked] = state(0);
     const [ignored, setIgnored] = state(0);
