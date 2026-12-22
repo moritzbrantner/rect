@@ -21,16 +21,21 @@ type ReactiveEffect = {
   active: boolean;
   dependencies: Set<SubscriberSet>;
   execute: () => void;
+  /** Creation order. A derived value precedes its readers, a region its contents. */
+  order: number;
+  queued: boolean;
 };
 
 let activeEffect: ReactiveEffect | undefined;
 let activeOwner: ReactiveOwner | undefined;
-let activeFlushQueue: Set<ReactiveEffect> | undefined;
 let batchDepth = 0;
 let flushingEffects = false;
+let nextEffectOrder = 0;
 
 const accessors = new WeakSet<Function>();
-const pendingEffects = new Set<ReactiveEffect>();
+// Sorted by creation order from queueStart on; earlier entries have already run.
+let effectQueue: ReactiveEffect[] = [];
+let queueStart = 0;
 
 function cleanupEffect(effect: ReactiveEffect): void {
   for (const subscribers of effect.dependencies) {
@@ -40,10 +45,26 @@ function cleanupEffect(effect: ReactiveEffect): void {
 }
 
 function queueEffect(effect: ReactiveEffect): void {
-  if (!effect.active || activeFlushQueue?.has(effect)) {
+  if (!effect.active || effect.queued) {
     return;
   }
-  pendingEffects.add(effect);
+  effect.queued = true;
+
+  let low = queueStart;
+  let high = effectQueue.length;
+  if (high === low || effectQueue[high - 1]!.order < effect.order) {
+    effectQueue.push(effect);
+    return;
+  }
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (effectQueue[middle]!.order < effect.order) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  effectQueue.splice(low, 0, effect);
 }
 
 function notifySubscribers(subscribers: SubscriberSet): void {
@@ -62,25 +83,22 @@ function flushPendingEffects(): void {
   let firstError: unknown;
   let hasError = false;
   try {
-    while (pendingEffects.size > 0) {
-      const queued = [...pendingEffects];
-      pendingEffects.clear();
-      activeFlushQueue = new Set(queued);
-      for (const reactiveEffect of queued) {
-        activeFlushQueue.delete(reactiveEffect);
-        try {
-          reactiveEffect.execute();
-        } catch (error) {
-          if (!hasError) {
-            firstError = error;
-            hasError = true;
-          }
+    while (queueStart < effectQueue.length) {
+      const reactiveEffect = effectQueue[queueStart]!;
+      queueStart += 1;
+      reactiveEffect.queued = false;
+      try {
+        reactiveEffect.execute();
+      } catch (error) {
+        if (!hasError) {
+          firstError = error;
+          hasError = true;
         }
       }
-      activeFlushQueue = undefined;
     }
   } finally {
-    activeFlushQueue = undefined;
+    effectQueue = [];
+    queueStart = 0;
     flushingEffects = false;
   }
 
@@ -173,6 +191,8 @@ export function effect(run: () => void): Disposer {
   const reactiveEffect: ReactiveEffect = {
     active: true,
     dependencies: new Set(),
+    order: nextEffectOrder++,
+    queued: false,
     execute: () => {
       if (!reactiveEffect.active) {
         return;
@@ -194,7 +214,6 @@ export function effect(run: () => void): Disposer {
       return;
     }
     reactiveEffect.active = false;
-    pendingEffects.delete(reactiveEffect);
     cleanupEffect(reactiveEffect);
     owner?.cleanups.delete(dispose);
   };

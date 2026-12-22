@@ -1,6 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 
-import { consume, createContext, effect, onCleanup, provide, state } from "../../src/reactivity.ts";
+import {
+  consume,
+  createContext,
+  derived,
+  effect,
+  onCleanup,
+  provide,
+  state,
+} from "../../src/reactivity.ts";
 
 class FakeNode {
   childNodes: FakeNode[] = [];
@@ -329,6 +337,97 @@ test("show preserves owner-tree context when a branch is created later", () => {
   expect(elementChildren(target)).toHaveLength(0);
 
   dispose();
+});
+
+test("show removes a branch guarded by a derived condition before its contents update", () => {
+  const [user, setUser] = state<{ name: string } | null>({ name: "Ada" });
+  const signedIn = derived(() => user() !== null);
+  const target = new FakeElement();
+
+  function App() {
+    return show(signedIn, () =>
+      jsx("span", { children: derived(() => (user() as { name: string }).name) }),
+    );
+  }
+
+  const dispose = mount(jsx(App, null), target as unknown as Element);
+  setUser({ name: "Grace" });
+  expect(elementChildren(target).map(textOf)).toEqual(["Grace"]);
+
+  setUser(null);
+  expect(elementChildren(target)).toHaveLength(0);
+
+  dispose();
+});
+
+test("unmounting finishes when one cleanup throws", () => {
+  const [value, setValue] = state(0);
+  const target = new FakeElement();
+  let executions = 0;
+
+  function Failing() {
+    onCleanup(() => {
+      throw new Error("cleanup failed");
+    });
+    return jsx("span", null);
+  }
+  function Watching() {
+    effect(() => {
+      value();
+      executions += 1;
+    });
+    return jsx("span", null);
+  }
+
+  const dispose = mount([jsx(Failing, null), jsx(Watching, null)], target as unknown as Element);
+  expect(dispose).toThrow("cleanup failed");
+  expect(target.childNodes).toHaveLength(0);
+
+  setValue(1);
+  expect(executions).toBe(1);
+  expect(dispose).not.toThrow();
+});
+
+test("props reach elements whose DOM properties are read-only, boolean or child-dependent", () => {
+  class FakeControl extends FakeElement {
+    spellcheck = true;
+    title = "";
+    #value = "";
+
+    get list(): null {
+      return null;
+    }
+    get value(): string {
+      return this.#value;
+    }
+    // Like <select>, only accept a value that a child provides.
+    set value(next: string) {
+      this.#value = this.childNodes.length > 0 ? next : "";
+    }
+  }
+  const createElement = document.createElement;
+  document.createElement = (() => new FakeControl()) as unknown as typeof createElement;
+  try {
+    const control = jsx("select", {
+      "aria-expanded": false,
+      children: jsx("option", null),
+      hidden: false,
+      list: "cities",
+      spellcheck: false,
+      title: false,
+      value: "b",
+    }) as unknown as FakeControl;
+
+    expect(control.value).toBe("b");
+    expect(control.spellcheck).toBe(false);
+    expect(control.title).toBe("");
+    expect([...control.attributes]).toEqual([
+      ["aria-expanded", "false"],
+      ["list", "cities"],
+    ]);
+  } finally {
+    document.createElement = createElement;
+  }
 });
 
 test("show recreates shared dynamic text fan-out from the latest value", () => {
