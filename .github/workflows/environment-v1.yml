@@ -19,6 +19,6 @@ jobs:
   canary:
     permissions:
       contents: read
-    uses: moritzbrantner/reusable-workflows/.github/workflows/environment-v1-canary.yml@112330e4e04b6b990323705e4e3ee768c0742917
+    uses: moritzbrantner/reusable-workflows/.github/workflows/environment-v1-canary.yml@728fffa13c451766d08f06e6c7d7950a4de57b3d
     with:
       bun_version: latest
