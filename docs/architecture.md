@@ -73,7 +73,7 @@ If the containing component is unmounted, the start-anchor disposer stops the se
 
 `keyed()` uses the same `ReactiveOwner` semantics as components and conditional branches, but each retained key has one explicit region-managed owner. The owner keeps its parent link for context lookup while the keyed record, not an arbitrary first rendered child, decides when that owner ends.
 
-Removal is range-based: the stable item anchors and everything between them move into the record carrier, node-owned lifetimes are disposed and the carrier is cleared, and only then is the item owner disposed. Retained keys move the existing range without recreating that owner. This keeps cleanup aligned with the independently removable DOM range without introducing another effect/cleanup system or a generic reconciler.
+Removal is range-based: the stable item anchors and everything between them move into the record carrier, node-owned lifetimes are disposed and the carrier is cleared, and only then is the item owner disposed. Retained keys move the existing range without recreating that owner. Only records outside a longest run of unchanged relative order move; the others are never detached, so they keep focus and other DOM state. This keeps cleanup aligned with the independently removable DOM range without introducing another effect/cleanup system or a generic reconciler.
 
 ## Context
 

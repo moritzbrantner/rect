@@ -180,6 +180,59 @@ test("keyed collections move retained DOM while preserving item owners", () => {
   expect(cleanups.toSorted()).toEqual(["a", "b", "c"]);
 });
 
+test("keyed collections re-insert only the rows whose relative order changed", () => {
+  const ids = Array.from({ length: 1_000 }, (_, index) => index);
+  const [items, setItems] = state<readonly number[]>(ids);
+  const target = new FakeElement();
+  const dispose = mount(
+    keyed(
+      items,
+      (id: number) => id,
+      (id) => jsx("li", { className: String(id()) }),
+    ),
+    target as unknown as Element,
+  );
+  const detached = new Set<string>();
+  const removeChild = target.removeChild;
+  target.removeChild = function (this: FakeElement, child: FakeNode) {
+    if (child instanceof FakeElement) {
+      detached.add(child.className);
+    }
+    return removeChild.call(this, child);
+  };
+  const update = (next: readonly number[]) => {
+    detached.clear();
+    setItems(next);
+    expect(elementChildren(target).map((element) => Number(element.className))).toEqual([...next]);
+    return [...detached].map(Number);
+  };
+
+  expect(update([999, ...ids.slice(0, 999)])).toEqual([999]);
+  expect(update(ids)).toEqual([999]);
+  expect(update([0, 500, ...ids.slice(1, 500), ...ids.slice(501)])).toEqual([500]);
+  // Swap two rows, drop one, and add one at the front.
+  update(ids);
+  const swapped = [...ids];
+  [swapped[10], swapped[900]] = [900, 10];
+  expect(update([1_000, ...swapped.slice(1)]).toSorted((a, b) => a - b)).toEqual([0, 10, 900]);
+  update(ids);
+  expect(update(ids.toReversed())).toHaveLength(999);
+
+  // Arbitrary permutations with insertions and removals still end in the requested order.
+  let seed = 7;
+  for (let round = 0; round < 50; round += 1) {
+    const next = ids.slice(0, 60).filter(() => (seed = (seed * 48_271) % 2_147_483_647) % 3 !== 0);
+    for (let index = next.length - 1; index > 0; index -= 1) {
+      seed = (seed * 48_271) % 2_147_483_647;
+      const other = seed % (index + 1);
+      [next[index], next[other]] = [next[other]!, next[index]!];
+    }
+    update(next);
+  }
+
+  dispose();
+});
+
 test("keyed collections dispose removed owners and create only new keys", () => {
   const [items, setItems] = state<readonly Item[]>([
     { id: "a", label: "A" },

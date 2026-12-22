@@ -130,16 +130,53 @@ function disposeRecord<T, K extends Key>(record: KeyedRecord<T, K>): void {
   record.dispose();
 }
 
-function moveBefore<T, K extends Key>(
-  parent: Node,
-  record: KeyedRecord<T, K>,
-  reference: Node,
-): void {
-  if (record.end.nextSibling === reference) {
-    return;
+/**
+ * Records that can stay in place: a longest run of retained records whose order
+ * did not change. Moving a DOM node drops its focus, so only the rest may move.
+ */
+function findStationaryRecords<T, K extends Key>(
+  previous: readonly KeyedRecord<T, K>[],
+  next: readonly KeyedRecord<T, K>[],
+): Set<KeyedRecord<T, K>> {
+  const previousPositions = new Map(previous.map((record, position) => [record, position]));
+  // Longest increasing subsequence of previous positions, built from the end like
+  // the DOM. heads[n] is the record with the highest position that starts a run of
+  // length n + 1. When runs tie, this keeps a leading record, so the others are
+  // inserted near the end of the parent, which browsers do much faster.
+  const heads: { position: number; record: KeyedRecord<T, K> }[] = [];
+  const successors = new Map<KeyedRecord<T, K>, KeyedRecord<T, K> | undefined>();
+
+  for (let index = next.length - 1; index >= 0; index -= 1) {
+    const record = next[index]!;
+    const position = previousPositions.get(record);
+    if (position === undefined) {
+      continue;
+    }
+
+    let low = 0;
+    let high = heads.length;
+    if (high > 0 && heads[high - 1]!.position > position) {
+      low = high;
+    }
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (heads[middle]!.position > position) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    successors.set(record, heads[low - 1]?.record);
+    heads[low] = { position, record };
   }
-  moveIntoCarrier(record);
-  parent.insertBefore(record.carrier, reference);
+
+  const stationary = new Set<KeyedRecord<T, K>>();
+  let record = heads.at(-1)?.record;
+  while (record) {
+    stationary.add(record);
+    record = successors.get(record);
+  }
+  return stationary;
 }
 
 function createDescriptors<T, K extends Key>(
@@ -224,13 +261,13 @@ function createRegion<T, K extends Key>(
       nextRecordsByKey.set(descriptor.key, record);
     }
 
+    const stationary = findStationaryRecords(orderedRecords, nextRecords);
     let reference: Node = end;
     for (let index = nextRecords.length - 1; index >= 0; index -= 1) {
       const record = nextRecords[index]!;
-      if (prepared.has(record.key)) {
+      if (!stationary.has(record)) {
+        moveIntoCarrier(record);
         parent.insertBefore(record.carrier, reference);
-      } else {
-        moveBefore(parent, record, reference);
       }
       reference = record.start;
     }
