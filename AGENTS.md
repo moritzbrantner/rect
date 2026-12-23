@@ -79,3 +79,11 @@ The next work should stay within the issues described in `ROADMAP.md`: compiler-
 ## Merging
 
 - `main` requires linear history: merge pull requests with `gh pr merge --squash --delete-branch` (exception to GIT-006).
+
+## Shared conventions
+
+`conventions.json` selects this repository's modules from
+[`coding-agent-conventions`](https://github.com/moritzbrantner/coding-agent-conventions).
+No copy is kept here: read the current rules that cover your change at the source,
+or list them with `coding-tooling conventions resolve`. This file wins where they
+conflict.

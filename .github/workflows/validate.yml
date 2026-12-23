@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run fast validation tier
-        uses: moritzbrantner/coding-tooling@a630598d369ac94d0f549dce5c859b9dd28b250c
+        uses: moritzbrantner/coding-tooling@631adcba2831dd2197b346582f074a41b4db3f11
         with:
           operation: run
           tier: fast
